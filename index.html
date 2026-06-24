@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gelişmiş PDF Filigran Temizleyici</title>
+    
+    <!-- Tailwind CSS (Arayüz tasarımı için) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- PDF-Lib (PDF dosyalarını okumak ve düzenlemek için) -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    
+    <!-- Lucide Icons (Görsel geri bildirim sağlayan ikonlar için) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* Sürükle-bırak animasyonları */
+        .dropzone {
+            transition: all 0.3s ease;
+            border: 2px dashed #cbd5e1;
+        }
+        .dropzone.dragover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+            transform: scale(1.02);
+        }
+        /* Adım takipçisi için renk geçişleri */
+        .step-active { color: #2563eb; font-weight: 600; }
+        .step-active .step-icon-bg { background-color: #eff6ff; color: #2563eb; border-color: #3b82f6; }
+        .step-completed { color: #16a34a; }
+        .step-completed .step-icon-bg { background-color: #f0fdf4; color: #16a34a; border-color: #16a34a; }
+        
+        /* İşlem sırasında dönen ikon efekti */
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        
+        /* Hata mesajı titreşim efekti */
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen font-sans text-gray-800 flex flex-col selection:bg-blue-200">
+
+    <header class="bg-white shadow-sm py-4 border-b border-gray-200">
+        <div class="max-w-4xl mx-auto px-4 flex items-center justify-center gap-3">
+            <i data-lucide="eraser" class="text-blue-600 w-8 h-8"></i>
+            <h1 class="text-2xl font-bold text-gray-800">Gelişmiş PDF Temizleyici</h1>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-3xl mx-auto w-full px-4 py-8 flex flex-col gap-6">
+        
+        <!-- Görsel Öğrenim: Kullanıcıya bilgi veren panel -->
+        <div class="bg-blue-50 border-l-4 border-blue-500 rounded-r-xl p-4 flex gap-4 items-start shadow-sm">
+            <i data-lucide="lightbulb" class="text-blue-500 w-6 h-6 flex-shrink-0 mt-0.5"></i>
+            <div>
+                <h3 class="font-semibold text-blue-900 mb-1">Yeni Özellik: Entegre Metin Silme</h3>
+                <p class="text-sm text-blue-800 leading-relaxed">
+                    Eğer filigran belgeye metin olarak kazınmışsa, aşağıdaki kutuya o metni tam olarak yazın. 
+                    Algoritma, PDF'in kod (byte) yapısını tarayacak ve o metni şeffaf boşluklarla değiştirerek gizleyecektir.
+                </p>
+            </div>
+        </div>
+
+        <!-- Adım Takip Çubuğu -->
+        <div class="flex justify-between items-center relative mb-2 px-8">
+            <div class="absolute left-10 right-10 top-1/2 -translate-y-1/2 h-1 bg-gray-200 -z-10"></div>
+            
+            <div id="step-1" class="step-active flex flex-col items-center bg-gray-100 px-2 transition-colors duration-300">
+                <div class="step-icon-bg w-12 h-12 rounded-full border-2 border-gray-300 bg-white flex items-center justify-center mb-2 shadow-sm transition-all duration-300">
+                    <i data-lucide="settings-2" class="w-6 h-6"></i>
+                </div>
+                <span class="text-sm">Ayarlar</span>
+            </div>
+            
+            <div id="step-2" class="flex flex-col items-center text-gray-400 bg-gray-100 px-2 transition-colors duration-300">
+                <div class="step-icon-bg w-12 h-12 rounded-full border-2 border-gray-300 bg-white flex items-center justify-center mb-2 shadow-sm transition-all duration-300">
+                    <i data-lucide="cog" class="w-6 h-6"></i>
+                </div>
+                <span class="text-sm">İşleniyor</span>
+            </div>
+            
+            <div id="step-3" class="flex flex-col items-center text-gray-400 bg-gray-100 px-2 transition-colors duration-300">
+                <div class="step-icon-bg w-12 h-12 rounded-full border-2 border-gray-300 bg-white flex items-center justify-center mb-2 shadow-sm transition-all duration-300">
+                    <i data-lucide="check-circle" class="w-6 h-6"></i>
+                </div>
+                <span class="text-sm">Sonuç</span>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-md border border-gray-100 p-6 md:p-10 relative overflow-hidden">
+            
+            <!-- Hata Mesajı Konteyneri (Takılı kalmayı önler, kullanıcıya bilgi verir) -->
+            <div id="error-message" class="hidden mb-6 bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm flex items-start gap-3 shadow-sm">
+                <i data-lucide="alert-triangle" class="w-5 h-5 flex-shrink-0 mt-0.5 text-red-500"></i>
+                <div class="flex-grow">
+                    <strong class="block mb-1">Bir Sorun Oluştu</strong>
+                    <span id="error-text">Lütfen geçerli bir dosya seçin.</span>
+                </div>
+                <button onclick="document.getElementById('error-message').classList.add('hidden')" class="text-red-400 hover:text-red-600">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- PANEL 1: Ayarlar ve Yükleme -->
+            <div id="panel-upload" class="flex flex-col gap-6">
+                
+                <!-- Gömülü Metin Filigranı Girişi -->
+                <div class="bg-gray-50 p-5 rounded-xl border border-gray-200">
+                    <label for="watermark-text" class="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                        <i data-lucide="scan-text" class="w-4 h-4 text-blue-500"></i>
+                        Silinecek Gömülü Metin (Opsiyonel)
+                    </label>
+                    <input type="text" id="watermark-text" placeholder="Örn: CONFIDENTIAL veya ÖRNEK KOPYA" 
+                           class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-shadow outline-none text-gray-700">
+                    <p class="text-xs text-gray-500 mt-2">
+                        Belgenin üzerine kazınmış bir yazı varsa, tam metni büyük/küçük harf duyarlı olarak buraya yazın.
+                    </p>
+                </div>
+
+                <!-- Dosya Yükleme Alanı -->
+                <div id="dropzone" class="dropzone rounded-xl flex flex-col items-center justify-center py-12 px-4 text-center cursor-pointer bg-white hover:bg-gray-50">
+                    <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mb-4">
+                        <i data-lucide="file-up" class="w-8 h-8"></i>
+                    </div>
+                    <h3 class="text-lg font-semibold text-gray-700 mb-1">PDF Seçin veya Sürükleyin</h3>
+                    <p class="text-sm text-gray-500 mb-6">Dosyayı bıraktığınız an işlem başlar</p>
+                    <input type="file" id="file-input" class="hidden" accept="application/pdf">
+                    <button class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-8 rounded-lg shadow-md hover:shadow-lg transition-all" onclick="document.getElementById('file-input').click()">
+                        Dosya Gözat
+                    </button>
+                </div>
+            </div>
+
+            <!-- PANEL 2: İşleniyor (Takılı Kalma Sorunu Çözüldü) -->
+            <div id="panel-processing" class="hidden flex-col items-center justify-center py-16 text-center">
+                <div class="relative mb-8">
+                    <div class="w-20 h-20 border-4 border-gray-100 rounded-full"></div>
+                    <div class="w-20 h-20 border-4 border-blue-600 rounded-full border-t-transparent spinner absolute top-0 left-0"></div>
+                    <i data-lucide="cpu" class="w-8 h-8 text-blue-600 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></i>
+                </div>
+                <h3 class="text-xl font-bold text-gray-800 mb-3">Algoritma Çalışıyor...</h3>
+                
+                <div class="space-y-2 text-sm text-gray-500 max-w-sm mx-auto text-left bg-gray-50 p-4 rounded-lg border border-gray-100 w-full">
+                    <div class="flex items-center gap-2"><i data-lucide="check" class="w-4 h-4 text-green-500"></i> Dosya okunuyor</div>
+                    <div class="flex items-center gap-2"><i data-lucide="loader" class="w-4 h-4 text-blue-500 spinner"></i> Ek açıklamalar temizleniyor</div>
+                    <div class="flex items-center gap-2"><i data-lucide="loader" class="w-4 h-4 text-blue-500 spinner"></i> Gömülü metin taranıyor</div>
+                </div>
+            </div>
+
+            <!-- PANEL 3: Sonuç -->
+            <div id="panel-success" class="hidden flex-col items-center justify-center py-10 text-center">
+                <div class="w-24 h-24 bg-green-50 rounded-full flex items-center justify-center mb-6 relative">
+                    <div class="absolute inset-0 bg-green-400 rounded-full animate-ping opacity-20"></div>
+                    <i data-lucide="shield-check" class="w-12 h-12 text-green-600"></i>
+                </div>
+                <h3 class="text-2xl font-bold text-gray-800 mb-2">Temizlik Tamamlandı!</h3>
+                <p class="text-gray-600 mb-8" id="success-desc">PDF dosyanız yeniden oluşturuldu ve indirilmeye hazır.</p>
+                
+                <div class="flex flex-col sm:flex-row gap-4 justify-center w-full max-w-md">
+                    <a id="download-btn" href="#" class="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3.5 px-6 rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 transform hover:-translate-y-0.5">
+                        <i data-lucide="download" class="w-5 h-5"></i> Dosyayı İndir
+                    </a>
+                    <button id="reset-btn" class="sm:flex-none flex-1 bg-white border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700 font-semibold py-3.5 px-6 rounded-xl transition-all flex items-center justify-center gap-2">
+                        <i data-lucide="rotate-ccw" class="w-5 h-5"></i> Yeni Dosya
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        lucide.createIcons();
+
+        // DOM Elementleri
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('file-input');
+        const watermarkTextInput = document.getElementById('watermark-text');
+        
+        const errorMessage = document.getElementById('error-message');
+        const errorText = document.getElementById('error-text');
+        
+        const panelUpload = document.getElementById('panel-upload');
+        const panelProcessing = document.getElementById('panel-processing');
+        const panelSuccess = document.getElementById('panel-success');
+        
+        const downloadBtn = document.getElementById('download-btn');
+        const resetBtn = document.getElementById('reset-btn');
+
+        // Adım Göstergeleri
+        const step1 = document.getElementById('step-1');
+        const step2 = document.getElementById('step-2');
+        const step3 = document.getElementById('step-3');
+
+        // --- Sürükle ve Bırak ---
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('dragover');
+        });
+
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('dragover');
+        });
+
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('dragover');
+            if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) handleFile(e.target.files[0]);
+        });
+
+        resetBtn.addEventListener('click', () => resetUI());
+
+        // --- Ana Mantık ---
+        function handleFile(file) {
+            errorMessage.classList.add('hidden');
+
+            if (file.type !== 'application/pdf') {
+                showError('Lütfen sadece .pdf uzantılı bir dosya yükleyin.');
+                return;
+            }
+
+            // Arayüzü İşleniyor durumuna al
+            updateSteps(2);
+            switchPanel(panelProcessing);
+
+            // İşlemi başlat (Arayüzün güncellenmesi için ufak bir gecikme veriyoruz)
+            setTimeout(() => {
+                processPDF(file);
+            }, 500);
+        }
+
+        async function processPDF(file) {
+            try {
+                // 1. Dosyayı Bayt (ArrayBuffer) olarak okuma
+                let arrayBuffer = await file.arrayBuffer();
+                const targetText = watermarkTextInput.value.trim();
+
+                // 2. GÖMÜLÜ METİN SİLME (Byte Replacement Algoritması)
+                // Görsel Öğrenim: Eğer metin doğrudan PDF içine çizilmişse, onu bulup aynı uzunlukta boşluklarla değiştiririz. 
+                // Bu PDF'in yapısını bozmadan metni görünmez yapar.
+                if (targetText.length > 0) {
+                    const textEncoder = new TextEncoder();
+                    const targetBytes = textEncoder.encode(targetText);
+                    const spaceByte = 32; // ASCII'de boşluk karakteri
+                    
+                    const uint8Array = new Uint8Array(arrayBuffer);
+                    
+                    // Dosyanın tüm baytlarını tara
+                    for (let i = 0; i <= uint8Array.length - targetBytes.length; i++) {
+                        let isMatch = true;
+                        
+                        // Hedef kelimeyle eşleşiyor mu kontrol et
+                        for (let j = 0; j < targetBytes.length; j++) {
+                            if (uint8Array[i + j] !== targetBytes[j]) {
+                                isMatch = false;
+                                break;
+                            }
+                        }
+                        
+                        // Eğer metni bulduysak, yapıyı bozmadan boşlukla değiştir
+                        if (isMatch) {
+                            for (let j = 0; j < targetBytes.length; j++) {
+                                uint8Array[i + j] = spaceByte; 
+                            }
+                        }
+                    }
+                    // Değiştirilmiş baytları yeni işlenecek buffer olarak ayarla
+                    arrayBuffer = uint8Array.buffer;
+                }
+
+                // 3. PDF-Lib ile yükleme (Takılmayı önlemek için ignoreEncryption kullanıyoruz)
+                const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+                const pages = pdfDoc.getPages();
+
+                // 4. AÇIKLAMA/KATMAN FİLİGRANLARINI SİLME (Güvenli Döngü)
+                for (const page of pages) {
+                    try {
+                        // Sayfadaki "Annotations" (sonradan eklenen etiketler/linkler) kısmına bak
+                        const annots = page.node.Annots();
+                        
+                        // Eğer Annotation varsa, içini boşaltarak şeffaf damgaları sil
+                        if (annots) {
+                            page.node.set(PDFLib.PDFName.of('Annots'), pdfDoc.context.obj([]));
+                        }
+                    } catch (e) {
+                        // Eğer bir sayfa okunurken hata verirse, uygulamayı çökertmemesi için hatayı yut
+                        console.warn("Sayfa içi katman okunurken atlandı", e);
+                    }
+                }
+
+                // 5. PDF'i yeniden inşa et
+                const pdfBytes = await pdfDoc.save();
+                
+                // 6. İndirilebilir Dosya (Blob) oluştur
+                const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                const downloadUrl = URL.createObjectURL(blob);
+                
+                downloadBtn.href = downloadUrl;
+                downloadBtn.download = 'temizlenmis_' + file.name;
+
+                // Başarı ekranına geç
+                updateSteps(3);
+                switchPanel(panelSuccess);
+
+            } catch (error) {
+                // TAKILMA SORUNU ÇÖZÜMÜ: Eğer herhangi bir hata olursa yakala ve Upload ekranına dön
+                console.error("Kritik İşlem Hatası:", error);
+                resetUI();
+                showError("PDF dosyası işlenemedi. Dosya bozuk, şifre ile korunuyor veya işlenemeyecek kadar karmaşık olabilir. (" + error.message + ")");
+            }
+        }
+
+        // --- UI Kontrol Fonksiyonları ---
+
+        function showError(message) {
+            errorText.textContent = message;
+            errorMessage.classList.remove('hidden');
+            errorMessage.classList.add('shake');
+            setTimeout(() => errorMessage.classList.remove('shake'), 500);
+        }
+
+        function switchPanel(activePanel) {
+            panelUpload.classList.add('hidden');
+            panelProcessing.classList.add('hidden');
+            panelProcessing.classList.remove('flex');
+            panelSuccess.classList.add('hidden');
+            panelSuccess.classList.remove('flex');
+
+            activePanel.classList.remove('hidden');
+            if (activePanel !== panelUpload) activePanel.classList.add('flex');
+        }
+
+        function updateSteps(currentStep) {
+            const baseClass = 'flex flex-col items-center px-2 transition-colors duration-300';
+            const bgClass = 'bg-gray-100'; // Panel arka planıyla aynı
+            
+            if(currentStep === 1) {
+                step1.className = `step-active ${baseClass} ${bgClass}`;
+                step2.className = `text-gray-400 ${baseClass} ${bgClass}`;
+                step3.className = `text-gray-400 ${baseClass} ${bgClass}`;
+            } 
+            else if(currentStep === 2) {
+                step1.className = `step-completed ${baseClass} ${bgClass}`;
+                step2.className = `step-active ${baseClass} ${bgClass}`;
+                step3.className = `text-gray-400 ${baseClass} ${bgClass}`;
+            }
+            else if(currentStep === 3) {
+                step1.className = `step-completed ${baseClass} ${bgClass}`;
+                step2.className = `step-completed ${baseClass} ${bgClass}`;
+                step3.className = `step-completed ${baseClass} ${bgClass}`;
+            }
+        }
+
+        function resetUI() {
+            fileInput.value = '';
+            errorMessage.classList.add('hidden');
+            updateSteps(1);
+            switchPanel(panelUpload);
+        }
+
+    </script>
+</body>
+</html>
